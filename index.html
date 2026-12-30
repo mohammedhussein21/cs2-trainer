@@ -54,6 +54,7 @@ html, body { margin: 0; height: 100%; background: #0d171c; color: #e6edf0; overf
 		<button id="door-close">رجوع</button>
 	</div>
 </div>
+<script src="account.js"></script>
 <script>
 "use strict";
 const canvas = document.getElementById("canvas");
@@ -243,7 +244,7 @@ const logs = (() => {
 
 /* The player's own site signs in with Google (web/google/account.src.js). tools/build_web.py puts the settings of the
    Firebase project here, for that site only. */
-const GOOGLE = /*GOOGLE*/null;
+const GOOGLE = {"firebase": {"apiKey": "AIzaSyCN3uP607Yw2qno3K6nqlcMOBZ0Bq3cMQM", "authDomain": "cs2-trainer-e71de.firebaseapp.com", "projectId": "cs2-trainer-e71de", "appId": "1:655739558522:web:8acde0864f3132759639c3"}};
 const google = GOOGLE && window.GoogleStore ? GoogleStore(GOOGLE) : null;
 
 /* With an account, on claude.ai or with Google, everything is also kept there, in documents only that person can read:
@@ -448,7 +449,7 @@ const unpack = s => through(fromBase64(s), new DecompressionStream("gzip")).text
 
 /* Loading. The engine and the game come as base64 text of their gzip: every host serves text, and the single-file
    version keeps the same text in the page. tools/build_web.py makes both and fills in the lengths. */
-const FILES = {"index.wasm.gz.txt": 13406344, "index.pck.gz.txt": 835748};
+const FILES = {"index.wasm.gz.txt": 13406344, "index.pck.gz.txt": 835740};
 const note = document.getElementById("note"), cover = document.getElementById("cover"), anyway = document.getElementById("anyway");
 function fail(text) {
 	cover.classList.add("failed");

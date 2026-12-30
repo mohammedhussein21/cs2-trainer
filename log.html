@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>سجلي، CS2 Trainer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<style>
+:root { --bg: #0b161b; --panel: #11222a; --raised: #1a323c; --line: #2a4854; --text: #eaf3f1; --muted: #9bb3b6; --teal: #34d1bf; --amber: #ffb547; --coral: #ff7a5c; --blue: #9db4ff; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.7 system-ui, "Segoe UI", Tahoma, sans-serif; }
+main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; max-width: 860px; margin: 0 auto; padding: 32px 20px 72px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+h1 { margin: 0; font-size: 28px; }
+h2 { margin: 0 0 14px; font-size: 21px; }
+p { margin: 0; max-width: 62ch; }
+.muted { color: var(--muted); }
+.push { margin-inline-start: auto; }
+button, .button { padding: 9px 18px; border: 0; border-radius: 6px; background: var(--raised); color: var(--text); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+button.main { background: var(--teal); color: var(--bg); }
+:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+#stage { padding: 24px 26px; border-radius: 10px; background: var(--panel); }
+#stage .now { display: flex; align-items: baseline; gap: 12px; }
+#stage .now b { font-size: 44px; line-height: 1.2; }
+.steps { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; margin: 14px 0; }
+.steps i { height: 10px; border-radius: 3px; background: linear-gradient(to left, var(--teal) var(--part, 0%), var(--raised) 0); }
+.rows { display: grid; gap: 10px; }
+.rows > div { display: grid; grid-template-columns: 8.5em 1fr 3em; align-items: center; gap: 14px; }
+.bar { height: 8px; border-radius: 4px; background: var(--raised); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 4px; background: var(--c, var(--teal)); }
+.num { text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 22px; }
+.facts b { display: block; font-size: 30px; line-height: 1.35; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { color: var(--muted); font-weight: 400; font-size: 15px; }
+th, td { padding: 8px 0 8px 16px; text-align: start; white-space: nowrap; border-bottom: 1px solid var(--raised); }
+#chart { position: relative; }
+#chart svg { display: block; width: 100%; height: 200px; overflow: visible; }
+#tip { position: absolute; padding: 5px 11px; border-radius: 6px; background: var(--raised); font-size: 15px; white-space: nowrap; pointer-events: none; transform: translate(-50%, -140%); }
+details { border-bottom: 1px solid var(--raised); }
+summary { display: grid; grid-template-columns: 2.6em 1fr auto; align-items: baseline; gap: 14px; padding: 11px 0; cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary b { font-size: 20px; }
+summary .muted { font-size: 15px; }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 6px 32px; margin: 0; padding: 4px 0 12px; }
+dl div { display: flex; justify-content: space-between; gap: 14px; }
+dt { color: var(--muted); } dd { margin: 0; font-weight: 600; }
+.advice { padding: 0 0 16px; }
+#share { padding: 22px 26px; border-radius: 10px; background: var(--panel); display: grid; gap: 14px; }
+#share .row { display: flex; flex-wrap: wrap; gap: 10px; }
+#share input { flex: 1 1 260px; min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: 15px ui-monospace, monospace; direction: ltr; }
+@media (max-width: 560px) { summary { grid-template-columns: 2.6em 1fr; } summary .muted { grid-column: 2; margin-top: -8px; } main { gap: 32px; padding-top: 22px; } .rows > div { grid-template-columns: 7em 1fr 2.6em; } }
+</style>
+</head>
+<body>
+<main>
+	<header>
+		<h1>سجلي</h1><span id="who" class="muted"></span>
+		<a class="button push" href="./">التدريب</a>
+		<button id="out" hidden>اطلع من الحساب</button>
+	</header>
+	<div id="gate"><p id="note" role="status">دا يفتح السجل…</p><p style="margin-top:16px"><button id="in" class="main" hidden>ادخل بحساب Google</button></p></div>
+	<section id="stage" hidden></section>
+	<section id="line" hidden><h2>مستواك بمرور الوقت</h2><div id="chart"></div></section>
+	<section id="skills" hidden><h2>المهارات</h2><div class="rows"></div></section>
+	<section id="drills" hidden><h2>التمارين</h2><div class="rows"></div></section>
+	<section id="modes" hidden><h2>المودات</h2><div class="scroll"><table><thead><tr><th>المود</th><th>السلاح</th><th>أعلى</th><th>آخر</th><th>المستوى</th><th>المحاولات</th></tr></thead><tbody></tbody></table></div></section>
+	<section id="facts" hidden><h2></h2><div class="facts"></div></section>
+	<section id="poses" hidden><h2>شنو كنت تسوي من رموا عليك</h2><div class="scroll"><table><thead><tr><th>حركتك</th><th>رموا عليك</th><th>صابوك</th><th>متت</th></tr></thead><tbody></tbody></table></div></section>
+	<section id="runs" hidden><h2>آخر التمارين</h2><div></div><p style="margin-top:18px"><button id="more" hidden>شوف الأقدم</button></p></section>
+	<section id="share" hidden>
+		<h2 style="margin:0">رابط المشاهدة</h2>
+		<p class="muted" id="share-text"></p>
+		<div class="row"><input id="link" readonly aria-label="رابط المشاهدة" hidden><button id="copy" hidden>انسخ الرابط</button><button id="toggle"></button></div>
+	</section>
+</main>
+<script src="account.js"></script>
+<script>
+"use strict";
+const GOOGLE = {"firebase": {"apiKey": "AIzaSyCN3uP607Yw2qno3K6nqlcMOBZ0Bq3cMQM", "authDomain": "cs2-trainer-e71de.firebaseapp.com", "projectId": "cs2-trainer-e71de", "appId": "1:655739558522:web:8acde0864f3132759639c3"}};
+const store = GOOGLE && window.GoogleStore ? GoogleStore(GOOGLE) : null;
+const $ = id => document.getElementById(id);
+const linked = (/^#([\w-]{10,128})$/.exec(location.hash) || [])[1]; // someone else's link: only what its owner shows
+const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), text === undefined ? {} : { textContent: text }, props);
+const day = t => new Date(t * 1000).toLocaleString("ar-IQ-u-nu-latn", { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
+const pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "—";
+const tone = score => score >= 75 ? "var(--teal)" : score >= 45 ? "var(--amber)" : "var(--coral)";
+async function unpack(text) {
+	const bytes = Uint8Array.from(atob(text), c => c.charCodeAt(0));
+	return JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
+}
+const say = text => { $("gate").hidden = !text; $("note").textContent = text; };
+const show = (id, on = true) => { $(id).hidden = !on; return $(id); };
+
+let root = "", names = {}, weapons = {}, count = 60;
+const title = run => names[run.part ? run.drill + ":" + run.part : run.drill] || run.drill;
+
+function stage(card) {
+	const box = show("stage"), now = el("div", undefined, { className: "now" }), steps = el("div", undefined, { className: "steps" });
+	now.append(el("b", "المرحلة " + card.stage), el("span", "من " + card.top, { className: "muted" }));
+	for (let i = 1; i <= card.top; i++) {
+		const step = el("i");
+		step.style.setProperty("--part", (i < card.stage ? 100 : i === card.stage ? Math.round(card.toward * 100) : 0) + "%");
+		steps.append(step);
+	}
+	box.replaceChildren(now, steps, el("p", card.headline));
+}
+
+function bars(id, list, color) {
+	const rows = list.filter(r => r.level !== null).map(r => {
+		const row = el("div"), bar = el("div", undefined, { className: "bar" }), fill = el("i");
+		fill.style.width = r.level * 10 + "%";
+		fill.style.setProperty("--c", color);
+		bar.append(fill);
+		row.append(el("span", r.title || names[r.id]), bar, el("span", r.level.toFixed(1), { className: "num" }));
+		return row;
+	});
+	show(id, rows.length > 0).querySelector(".rows").replaceChildren(...rows);
+}
+
+/* One line, the average level of the last twelve results at every result. Newest on the left, as the page reads. */
+function line(points) {
+	show("line", points.length > 4);
+	if (points.length < 5) return;
+	const box = $("chart"), W = 800, H = 200, NS = "http://www.w3.org/2000/svg";
+	const make = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
+	const lo = Math.max(1, Math.floor(Math.min(...points.map(p => p[1])) - 0.5)), hi = Math.min(10, Math.ceil(Math.max(...points.map(p => p[1])) + 0.5));
+	const x = i => W - W * i / (points.length - 1), y = v => H - 8 - (H - 16) * (v - lo) / (hi - lo);
+	const svg = make("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img", "aria-label": `من ${points[0][1]} إلى ${points.at(-1)[1]}` });
+	for (let v = lo; v <= hi; v++) svg.append(make("line", { x1: 0, x2: W, y1: y(v), y2: y(v), stroke: "#1a323c", "vector-effect": "non-scaling-stroke" }));
+	svg.append(make("polyline", { points: points.map((p, i) => x(i) + "," + y(p[1])).join(" "), fill: "none", stroke: "#34d1bf", "stroke-width": 2, "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" }));
+	const tip = el("div", undefined, { id: "tip", hidden: true }), ends = el("div", undefined, { className: "muted" });
+	ends.style.cssText = "display:flex;justify-content:space-between;font-size:15px;margin-top:8px";
+	ends.append(el("span", day(points[0][0]).split("،")[0] + "، " + points[0][1].toFixed(1)), el("span", "هسه " + points.at(-1)[1].toFixed(1)));
+	box.replaceChildren(svg, tip, ends);
+	svg.addEventListener("pointermove", e => {
+		const r = svg.getBoundingClientRect(), i = Math.min(points.length - 1, Math.max(0, Math.round((r.right - e.clientX) / r.width * (points.length - 1)))), p = points[i];
+		tip.hidden = false;
+		tip.textContent = `${p[1].toFixed(1)}، ${day(p[0])}`;
+		tip.style.left = Math.min(r.width - 90, Math.max(90, x(i) / W * r.width)) + "px";
+		tip.style.top = y(p[1]) + "px";
+	});
+	svg.addEventListener("pointerleave", () => { tip.hidden = true; });
+}
+
+function modes(list) {
+	const WAYS = ["صلي", "برست", "سنغل"];
+	show("modes", list.length > 0).querySelector("tbody").replaceChildren(...list.map(m => {
+		const row = el("tr"), level = m.levels.length ? m.levels.map((l, i) => WAYS[i] + " " + l).join("، ") : m.top ? String(m.top) : "—";
+		row.append(...[names[m.id], weapons[m.weapon] || m.weapon, m.best, m.last, level, m.tries].map(v => el("td", v)));
+		return row;
+	}));
+}
+
+const POSES = { still: "واكف", stop: "توك وكفت", both: "ضاغط A و D سوية", short: "دوج قصير", long: "ركض طويل", forward: "ماشي لكدام أو ليوره", air: "بالهوا" };
+function facts(runs) {
+	const last = runs.slice(0, 30), sum = pick => last.reduce((a, r) => a + (pick(r) || 0), 0);
+	const middle = pick => { const v = last.map(pick).filter(Number.isFinite).sort((a, b) => a - b); return v.length ? Math.round(v[v.length >> 1]) + " ms" : "—"; };
+	const stops = ["exact", "early", "moved_again"].map(k => sum(r => (r.stops?.shots?.[k] || [0])[0]));
+	const box = show("facts", last.length > 0);
+	box.querySelector("h2").textContent = last.length > 1 ? `أرقامك بآخر ${last.length} تمرين` : "أرقامك";
+	box.querySelector(".facts").replaceChildren(...[
+		[pct(sum(r => r.shots?.hit), sum(r => r.shots?.n)), "من طلقاتك صابت"],
+		[middle(r => r.enemies?.first_shot_ms?.[1]), "من تشوف العدو لحد أول طلقة"],
+		[pct(stops[0], stops[0] + stops[1] + stops[2]), "من طلقاتك بعد الركض طلعت وانت واكف"],
+		[middle(r => r.stops?.gap_ms?.[1]), "بين ترك المفتاح وضغط المعاكس (سالب يعني سوية)"],
+		[String(sum(r => r.taken?.deaths)), "مرة متت"],
+	].map(([n, t]) => { const d = el("div"); d.append(el("b", n, { dir: "ltr", style: "text-align:right" }), el("span", t, { className: "muted" })); return d; }));
+
+	const pose = {};
+	for (const r of last) {
+		for (const [k, [n, hit]] of Object.entries(r.taken?.pose || {})) { pose[k] = pose[k] || [0, 0, 0]; pose[k][0] += n; pose[k][1] += hit; }
+		for (const [k, n] of Object.entries(r.taken?.died || {})) { pose[k] = pose[k] || [0, 0, 0]; pose[k][2] += n; }
+	}
+	const rows = Object.entries(pose).sort((a, b) => b[1][0] - a[1][0]);
+	show("poses", rows.length > 0).querySelector("tbody").replaceChildren(...rows.map(([k, [n, hit, died]]) => {
+		const row = el("tr");
+		row.append(...[POSES[k] || k, n, pct(hit, n), died].map(v => el("td", v)));
+		return row;
+	}));
+}
+
+function runs(list) {
+	show("runs", list.length > 0).querySelector("div").replaceChildren(...list.map(r => {
+		const d = el("details"), s = el("summary"), score = el("b", r.score), dl = el("dl");
+		score.style.color = tone(r.score);
+		s.append(score, el("span", title(r) + (r.stage ? "، المرحلة " + r.stage : "") + "، " + (weapons[r.weapon] || r.weapon)), el("span", day(r.time), { className: "muted" }));
+		for (const [k, v] of [["المدة", Math.floor(r.played / 60) + ":" + String(Math.round(r.played % 60)).padStart(2, "0")], ...r.metrics]) {
+			const pair = el("div");
+			pair.append(el("dt", k), el("dd", v));
+			dl.append(pair);
+		}
+		d.append(s, dl);
+		if (r.advice) d.append(el("p", r.advice, { className: "advice" }));
+		return d;
+	}));
+}
+
+async function sharing(id) {
+	const doc = store.db.doc(root + "share"), snap = await doc.get();
+	let open = snap.exists && snap.data().open === true;
+	const link = location.origin + location.pathname + "#" + id;
+	const draw = () => {
+		show("share");
+		$("share-text").textContent = open ? "أي واحد عنده هذا الرابط يشوف هاي الصفحة وسجل لعبك، بدون إيميلك. دزه لـ Claude حتى يقيّم مستواك، وطفيه شوكت ما تريد."
+			: "هسه بس انت تشوف هاي الصفحة. شغّل الرابط إذا تريد Claude أو صديق يشوف سجلك بدون ما تنزّل شي.";
+		$("link").value = link;
+		$("link").hidden = $("copy").hidden = !open;
+		$("toggle").textContent = open ? "طفي الرابط" : "شغّل رابط المشاهدة";
+		$("toggle").className = open ? "" : "main";
+	};
+	draw();
+	$("toggle").onclick = async () => {
+		$("toggle").disabled = true;
+		try { await doc.set({ open: !open }); open = !open; draw(); } catch (e) { $("share-text").textContent = "ما انحفظ التغيير. جرب مرة ثانية."; }
+		$("toggle").disabled = false;
+	};
+	$("copy").onclick = async () => {
+		try { await navigator.clipboard.writeText(link); } catch (_) { $("link").select(); return; }
+		setTimeout(() => { $("copy").textContent = "انسخ الرابط"; }, 1500);
+		$("copy").textContent = "انسخت";
+	};
+}
+
+async function open() {
+	if (!store) return say(GOOGLE ? "ما تحمّل حساب Google. تأكد أن المتصفح ما يمنعه وحدّث الصفحة." : "حساب Google بعده مو مربوط بهذا الموقع.");
+	const viewer = await store.me(), id = linked || viewer && viewer.id;
+	if (!id) {
+		say("ادخل بنفس حساب Google اللي تلعب بيه حتى تشوف مستواك وسجلك.");
+		$("in").hidden = false;
+		return;
+	}
+	const mine = viewer && viewer.id === id;
+	$("in").hidden = true;
+	$("out").hidden = !mine;
+	$("who").textContent = mine ? viewer.email : "";
+	root = "data/users/" + id + "/";
+	const [card, list] = await Promise.all([store.db.doc(root + "card.json").get(), store.db.latest(root + "log/runs", count)]);
+	if (card.exists) {
+		const c = await unpack(card.data().gzip);
+		({ names, weapons } = c);
+		stage(c);
+		line(c.points);
+		bars("skills", c.skills, "var(--teal)");
+		bars("drills", c.drills, "var(--blue)");
+		modes(c.modes);
+	}
+	facts(list);
+	runs(list);
+	$("more").hidden = list.length < count;
+	say(card.exists || list.length ? "" : "السجل فارغ. العب أول تمرين وارجع هنا.");
+	if (mine) await sharing(id);
+}
+const go = () => open().catch(e => {
+	console.error(e);
+	say(e.code === "invalid_argument" ? (linked ? "رابط المشاهدة مطفي، أو مو صحيح." : "هذا الحساب ما عنده سجل هنا. ادخل بالحساب المكتوب بقواعد Firebase.") : "ما انفتح السجل. تأكد من الإنترنت وحدّث الصفحة.");
+	if (!linked && e.code === "invalid_argument") { $("in").hidden = false; }
+});
+$("in").onclick = () => store.signIn().then(go, e => { if (!/closed-by-user|cancelled/.test(e.code)) say({ "auth/popup-blocked": "المتصفح منع نافذة Google. اسمح بالنوافذ المنبثقة وجرب مرة ثانية.", "auth/internal-error": "ما وصلت لـ Google. إذا عندك مانع إعلانات طفيه لهذا الموقع، وحدّث الصفحة.", "auth/unauthorized-domain": "هذا الموقع بعده مو مضاف بإعدادات Firebase (Authorized domains)." }[e.code] || "ما كدرت أدخل: " + e.code); });
+$("out").onclick = () => store.signOut().then(() => location.reload());
+$("more").onclick = () => { count += 200; go(); };
+addEventListener("hashchange", () => location.reload());
+go();
+</script>
+</body>
+</html>
