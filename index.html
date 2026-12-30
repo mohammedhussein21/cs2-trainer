@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>CS2 Trainer</title>
+<meta name="claude:search" content="Aim and movement trainer for Counter-Strike 2 that runs in the browser: recoil patterns, counter-strafing, dodging, tracking and close duels, with training stages 1 to 10 and statistics. Needs a computer with a mouse. Interface in Iraqi Arabic.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<style>
+html, body { margin: 0; height: 100%; background: #0d171c; color: #e6edf0; overflow: hidden; }
+#canvas { display: block; outline: none; }
+#cover {
+	position: fixed; inset: 0; display: grid; place-content: center; gap: 18px; padding: 24px;
+	background: #0d171c; font: 18px/1.7 system-ui, "Segoe UI", Tahoma, sans-serif; text-align: center;
+}
+#cover[hidden] { display: none; }
+#cover h1 { margin: 0; font-size: 30px; font-weight: 700; direction: ltr; }
+#cover p { margin: 0; max-width: 46ch; color: #9fb1b9; }
+#bar { width: min(420px, 80vw); height: 6px; margin: auto; border-radius: 3px; background: #1d2d35; overflow: hidden; }
+#fill { width: 0; height: 100%; background: #e6edf0; }
+#cover.failed #bar { display: none; }
+#cover button { justify-self: center; padding: 10px 26px; border: 0; border-radius: 4px; background: #35d0ba; color: #0d171c; font: inherit; font-weight: 600; cursor: pointer; }
+#cover button:focus-visible { outline: 2px solid #e6edf0; outline-offset: 3px; }
+#cover [hidden] { display: none; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="cover" role="status">
+	<h1>CS2 Trainer</h1>
+	<div id="bar"><div id="fill"></div></div>
+	<p id="note">دا يحمّل…</p>
+	<button id="anyway" hidden>عندي ماوس، شغّله</button>
+</div>
+<script>
+"use strict";
+const canvas = document.getElementById("canvas");
+const SAVED = ["settings.cfg", "history.json", "progress.json"];
+const now = () => Math.floor(Date.now() / 1000);
+
+/* What the game asks of the page: core/web.gd is the other side. */
+const trainer = window.trainer = (() => {
+	const lock = canvas.requestPointerLock && canvas.requestPointerLock.bind(canvas);
+	const holds = () => document.pointerLockElement === canvas;
+	let wantsScreen = false, wantsMouse = false, asking = null;
+	let settling = 0; // inside another page, going fullscreen drops the pointer: until then it is asked for again
+	const me = {
+		raw: true, // false once the browser cannot give mouse movement without the system's acceleration
+		locked: () => holds() || wantsMouse && performance.now() < settling,
+		// The engine multiplies movement by this: see _godot_js_input_mouse_move_cb.
+		scale: () => canvas.width / canvas.getBoundingClientRect().width,
+		grab(screen) {
+			wantsScreen = screen;
+			if (holds()) fullscreen();
+			else canvas.requestPointerLock();
+		},
+		fullscreen(on) {
+			wantsScreen = on;
+			if (on) fullscreen();
+			else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+		},
+		// When each key last went down or up, by the browser's clock: the game reads keys only once per frame.
+		key_time: (action, down) => keyTimes[action + (down ? "down" : "up")] ?? -1,
+		// Copies of the saved files, by place ("browser" or "account") and name: { time, text }.
+		copies: { browser: {}, account: {} },
+		backup: (place, file) => (me.copies[place][file] || { text: "" }).text,
+		backup_time: (place, file) => (me.copies[place][file] || { time: 0 }).time,
+		saved(file, text) {
+			try { localStorage.setItem("cs2-trainer/" + file, JSON.stringify({ time: now(), text })); } catch (_) { /* full or not allowed */ }
+			account.keep(file, text);
+		},
+		log: (id, head, raw) => { logs.add(JSON.parse(head), raw); },
+		log_import: text => { logs.bring(JSON.parse(text).log || []); },
+		account: () => JSON.stringify(account.shown()),
+		download() {
+			const say = note => { account.note = note; setTimeout(() => { account.note = ""; }, 5000); };
+			account.note = "";
+			download().then(() => say("saved"), e => say(e && e.code === "declined" ? "" : "failed"));
+		},
+		pick() {
+			const input = Object.assign(document.createElement("input"), { type: "file", accept: ".json,.cfg", multiple: true });
+			input.onchange = async () => { picked = JSON.stringify(await Promise.all([...input.files].map(async f => ({ name: f.name, text: await f.text() })))); };
+			input.click();
+		},
+		take_picked() { const p = picked; picked = ""; return p; },
+	};
+	let picked = "";
+	const keyTimes = {}, ACTIONS = { KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right", KeyW: "fwd", ArrowUp: "fwd",
+		KeyS: "back", ArrowDown: "back", Space: "jump", KeyC: "duck", ControlLeft: "duck", ControlRight: "duck", ShiftLeft: "walk", ShiftRight: "walk" };
+	for (const way of ["down", "up"])
+		addEventListener("key" + way, e => { if (ACTIONS[e.code] && !e.repeat) keyTimes[ACTIONS[e.code] + way] = e.timeStamp; }, true);
+	for (const file of SAVED) {
+		try {
+			const copy = JSON.parse(localStorage.getItem("cs2-trainer/" + file));
+			if (copy && typeof copy.text === "string") me.copies.browser[file] = copy;
+		} catch (_) { /* no storage here */ }
+	}
+
+	// The engine locks the pointer without options, which leaves the system's acceleration in.
+	async function ask() {
+		let known = false; // a browser that knows the option reads it
+		try {
+			await lock({ get unadjustedMovement() { known = true; return true; } });
+			if (!known) me.raw = false;
+		} catch (e) {
+			if (e && e.name === "NotSupportedError") {
+				me.raw = false;
+				try { await lock(); } catch (_) { /* the game asks for a click */ }
+			}
+		}
+	}
+	canvas.requestPointerLock = () => {
+		wantsMouse = true;
+		if (!lock || holds()) return Promise.resolve();
+		return asking = asking || ask().finally(() => { asking = null; });
+	};
+	const release = document.exitPointerLock && document.exitPointerLock.bind(document);
+	document.exitPointerLock = () => { wantsMouse = false; if (release) release(); };
+
+	async function fullscreen() {
+		const root = document.documentElement;
+		if (!wantsScreen || document.fullscreenElement || !root.requestFullscreen) return;
+		settling = performance.now() + 2000;
+		try {
+			await root.requestFullscreen({ navigationUI: "hide" });
+			settling = performance.now() + 2000;
+			// Esc then reaches the game, and Ctrl + W while crouched does not close the tab. Not every browser can.
+			if (navigator.keyboard && navigator.keyboard.lock)
+				await navigator.keyboard.lock(["Escape", "KeyW", "KeyA", "KeyS", "KeyD", "KeyR"]);
+		} catch (_) {
+			if (!document.fullscreenElement) settling = 0; // playing in the page works too
+		}
+	}
+	document.addEventListener("pointerlockchange", () => {
+		if (holds()) fullscreen();
+		else if (me.locked()) canvas.requestPointerLock();
+	});
+	document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) settling = 0; });
+	document.addEventListener("pointerlockerror", () => setTimeout(() => { if (!holds() && me.locked()) canvas.requestPointerLock(); }, 250));
+	addEventListener("wheel", e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+	return me;
+})();
+
+/* The log of every drill (core/recorder.gd) is written in this browser first. From here it goes to the account, and
+   into the copy the player can download. */
+const logs = (() => {
+	const KEEP = 300, memory = { heads: new Map(), raws: new Map() }; // memory: for browsers that refuse storage here
+	const base = new Promise((ok, no) => {
+		const ask = indexedDB.open("cs2-trainer-log", 1);
+		ask.onupgradeneeded = () => { for (const n of ["heads", "raws"]) ask.result.createObjectStore(n, { keyPath: "id" }); };
+		ask.onsuccess = () => ok(ask.result);
+		ask.onerror = ask.onblocked = () => no(ask.error);
+	}).catch(() => null);
+	async function all(name) {
+		const db = await base;
+		if (!db) return [...memory[name].values()];
+		return new Promise((ok, no) => { const r = db.transaction(name).objectStore(name).getAll(); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+	}
+	async function one(name, id) {
+		const db = await base;
+		if (!db) return memory[name].get(id);
+		return new Promise((ok, no) => { const r = db.transaction(name).objectStore(name).get(id); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+	}
+	async function put(rows, drop = []) { // rows: { heads: [...], raws: [...] }, all of it or nothing
+		const db = await base;
+		if (!db) {
+			for (const n in rows) for (const row of rows[n]) memory[n].set(row.id, row);
+			for (const id of drop) for (const n in memory) memory[n].delete(id);
+			return;
+		}
+		return new Promise((ok, no) => {
+			const t = db.transaction(["heads", "raws"], "readwrite");
+			t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error);
+			for (const n in rows) for (const row of rows[n]) t.objectStore(n).put(row);
+			for (const id of drop) for (const n of ["heads", "raws"]) t.objectStore(n).delete(id);
+		});
+	}
+	let turn = Promise.resolve(); // one change at a time: a pause and the end of a drill save the same log
+	const next = work => turn = turn.then(work).catch(e => console.error("log", e));
+	const me = {
+		count: 0, minutes: 0, unsent: 0, one, all,
+		add: (head, raw) => next(async () => {
+			const old = await one("heads", head.id);
+			await put({ heads: [{ id: head.id, head, sent: 0, change: Math.random(), counted: old ? old.counted : 0 }], raws: [{ id: head.id, gzip: await pack(raw) }] });
+			await me.tally();
+			account.sync();
+		}),
+		// From a downloaded copy: only what is not here yet.
+		bring: list => next(async () => {
+			const here = new Set((await all("heads")).map(r => r.id)), heads = [], raws = [];
+			for (const { gzip, ...head } of list) {
+				if (typeof head.id !== "string" || !/^[\w-]{1,80}$/.test(head.id) || here.has(head.id)) continue;
+				heads.push({ id: head.id, head, sent: 0, change: Math.random(), counted: 0 });
+				if (typeof gzip === "string") raws.push({ id: head.id, gzip });
+			}
+			await put({ heads, raws });
+			await me.tally();
+			account.sync();
+		}),
+		sent: (row, how) => next(async () => {
+			const now = await one("heads", row.id);
+			if (now) await put({ heads: [{ ...now, sent: now.change === row.change ? how : 0, counted: row.head.played }] });
+			await me.tally();
+		}),
+		async tally() {
+			let rows = (await all("heads")).sort((a, b) => a.head.time - b.head.time);
+			if (rows.length > KEEP) {
+				await put({}, rows.slice(0, rows.length - KEEP).map(r => r.id));
+				rows = rows.slice(-KEEP);
+			}
+			me.count = rows.length;
+			me.minutes = rows.reduce((sum, r) => sum + r.head.played / 60, 0);
+			me.unsent = rows.filter(r => !r.sent).length;
+			return rows;
+		},
+	};
+	next(me.tally);
+	return me;
+})();
+
+/* On claude.ai everything is also kept with the account of whoever opened the page, in documents only they can read:
+     data/users/<id>/<file>             the saved files: { time, gzip }
+     data/users/<id>/log                { about, runs, minutes, last }
+     data/users/<id>/log/runs/<run>     the summary of one drill, `parts` says how many raw parts it has
+     data/users/<id>/log/raw/<run>.<n>  { run, part, gzip }: base64 of a piece of the gzip of the full log */
+const account = (() => {
+	const PART = 180000; // characters; a document may have 256 KiB
+	const ABOUT = "Training log of a CS2 aim trainer. The collection runs below this document has one summary per drill, times in ms, angles in 0.1 degrees. "
+		+ "raw has the full log: join the gzip fields of one run by part, base64-decode, gunzip, and read legend in the JSON for what every number means.";
+	const waiting = new Map(), kept = {};
+	let db = null, root = "", totals = null, filesOpen = false, busy = false, timer = 0;
+	const me = {
+		state: window.claude && claude.use ? "opening" : "none", // on, late, off (signed out), lost, refused
+		name: "", saved: 0, note: "",
+		shown() {
+			return { state: me.state, name: me.name, saved: me.saved, note: me.note, waiting: waiting.size + logs.unsent,
+				runs: Math.max(totals ? totals.runs : 0, logs.count), minutes: Math.max(totals ? totals.minutes : 0, logs.minutes) };
+		},
+		keep(file, text) {
+			waiting.set(file, text);
+			me.sync(1500); // a drill writes several files, a slider many times
+		},
+		sync(delay = 0) {
+			if (!db) return;
+			clearTimeout(timer);
+			timer = setTimeout(run, delay);
+		},
+	};
+	const doc = path => db.doc(root + path);
+
+	/* Reads what the account has. The game waits for this, but not for long. */
+	me.open = async () => {
+		const [store, user] = await Promise.all([claude.use("db"), claude.use("user")]);
+		const viewer = store && user && await user.me();
+		if (!viewer || !viewer.id) { me.state = "off"; return; }
+		me.name = viewer.name;
+		root = "data/users/" + viewer.id + "/";
+		const [log, ...files] = await Promise.all(["log", ...SAVED].map(f => store.doc(root + f).get()));
+		const found = {};
+		for (const [i, snap] of files.entries())
+			if (snap.exists) found[SAVED[i]] = { time: snap.data().time, text: await unpack(snap.data().gzip) };
+		totals = { runs: 0, minutes: 0, ...(log.exists ? log.data() : {}) };
+		db = store;
+		// Too late for this visit: the game started without these, so they must not be written over. The next visit joins them.
+		filesOpen = !(me.closed && Object.keys(found).length);
+		me.state = filesOpen ? "on" : "late";
+		if (filesOpen) {
+			trainer.copies.account = found;
+			for (const f in found) kept[f] = found[f].text;
+			me.saved = Math.max(0, ...Object.values(found).map(f => f.time), totals.last || 0);
+		} else waiting.clear();
+		me.sync();
+	};
+
+	async function run() {
+		if (busy) return;
+		busy = true;
+		let again = 0;
+		try {
+			while (filesOpen && waiting.size) {
+				const [file, text] = waiting.entries().next().value;
+				if (kept[file] !== text) await doc(file).set({ time: now(), gzip: await pack(text) });
+				if (kept[file] !== text) me.saved = now();
+				kept[file] = text;
+				if (waiting.get(file) === text) waiting.delete(file);
+			}
+			for (const row of await logs.tally()) if (!row.sent) await send(row);
+			me.state = filesOpen ? "on" : "late";
+		} catch (e) {
+			const code = e && e.code;
+			if (code === "revoked" || code === "not_granted") me.state = "lost";
+			else if (code === "invalid_argument") me.state = "refused"; // this viewer may not write here
+			else if (code === "quota_exceeded") again = await makeRoom().catch(() => false) ? 100 : 300000;
+			else again = 30000;
+		}
+		busy = false;
+		if (again) me.sync(again);
+		else if (me.state === "on" && waiting.size || ["on", "late"].includes(me.state) && logs.unsent) me.sync(1500);
+	}
+
+	async function send(row) {
+		const raw = await logs.one("raws", row.id), text = raw ? raw.gzip : "", parts = Math.ceil(text.length / PART);
+		for (let i = 0; i < parts; i++)
+			await doc("log/raw/" + row.id + "." + i).set({ run: row.id, part: i, gzip: text.slice(i * PART, (i + 1) * PART) });
+		await doc("log/runs/" + row.id).set({ ...row.head, parts });
+		totals = { about: ABOUT, runs: totals.runs + (row.counted ? 0 : 1), last: now(),
+			minutes: Math.round((totals.minutes + (row.head.played - row.counted) / 60) * 10) / 10 };
+		await doc("log").set(totals);
+		me.saved = now();
+		await logs.sent(row, 1);
+	}
+
+	/* The database is full: the oldest full logs go, their summaries stay. */
+	async function makeRoom() {
+		const old = await db.collection(root + "log/runs").where("parts", ">", 0).orderBy("time").limit(20).get();
+		for (const head of old.docs.map(d => d.data())) {
+			for (let i = 0; i < head.parts; i++) await doc("log/raw/" + head.id + "." + i).delete();
+			await doc("log/runs/" + head.id).update({ parts: 0 });
+		}
+		return !old.empty;
+	}
+	return me;
+})();
+
+/* One file with everything, to keep or to take to another browser. The game takes it back: Main._import_results. */
+async function download() {
+	const files = {}, heads = await logs.tally(), log = [];
+	for (const f of SAVED) {
+		let copy = trainer.copies.account[f]; // for a browser that stores nothing here
+		try { copy = JSON.parse(localStorage.getItem("cs2-trainer/" + f)) || copy; } catch (_) { /* not allowed */ }
+		if (copy) files[f] = copy;
+	}
+	for (const [i, row] of heads.entries()) {
+		const raw = i >= heads.length - 60 && await logs.one("raws", row.id);
+		log.push(raw ? { ...row.head, gzip: raw.gzip } : row.head);
+	}
+	const filename = "cs2-trainer-" + new Date().toISOString().slice(0, 10) + ".json";
+	const data = new Blob([JSON.stringify({ app: "cs2-trainer", v: 1, time: now(), files, log })], { type: "application/json" });
+	if (window.claude && claude.use) {
+		const downloads = await claude.use("downloads");
+		if (!downloads) throw new Error("no downloads here");
+		return downloads.save({ filename, data });
+	}
+	const link = Object.assign(document.createElement("a"), { download: filename, href: URL.createObjectURL(data) });
+	link.click();
+	setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+const through = (data, stream) => new Response(new Blob([data]).stream().pipeThrough(stream));
+async function pack(text) {
+	const bytes = new Uint8Array(await through(text, new CompressionStream("gzip")).arrayBuffer());
+	let s = "";
+	for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+	return btoa(s);
+}
+function fromBase64(text) {
+	const s = atob(text), bytes = new Uint8Array(s.length);
+	for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+	return bytes;
+}
+const unpack = s => through(fromBase64(s), new DecompressionStream("gzip")).text();
+
+/* Loading. The engine and the game come as base64 text of their gzip: every host serves text, and the single-file
+   version keeps the same text in the page. tools/build_web.py makes both and fills in the lengths. */
+const FILES = {"index.wasm.gz.txt": 13406344, "index.pck.gz.txt": 816056};
+const note = document.getElementById("note"), cover = document.getElementById("cover"), anyway = document.getElementById("anyway");
+function fail(text) {
+	cover.classList.add("failed");
+	cover.hidden = false;
+	note.textContent = text;
+}
+const got = {};
+async function textOf(name) {
+	const inPage = document.getElementById("file:" + name);
+	if (inPage) {
+		const text = inPage.textContent;
+		inPage.remove();
+		return text;
+	}
+	const answer = await fetch(name, { cache: "no-cache" }); // asks the server whether it has a newer one
+	if (!answer.ok) throw new Error(name + " " + answer.status);
+	const reader = answer.body.pipeThrough(new TextDecoderStream()).getReader(), parts = [];
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) {
+			if (got[name] !== FILES[name]) throw new Error("الملفات مو من نفس النسخة"); // the page is an old copy, or the file was cut short
+			return parts.join("");
+		}
+		parts.push(value);
+		got[name] = (got[name] || 0) + value.length;
+		const part = Object.values(got).reduce((a, b) => a + b) / Object.values(FILES).reduce((a, b) => a + b);
+		document.getElementById("fill").style.width = 100 * Math.min(part, 1) + "%";
+	}
+}
+const load = async name => through(fromBase64(await textOf(name)), new DecompressionStream("gzip")).arrayBuffer();
+
+async function start() {
+	if (!document.createElement("canvas").getContext("webgl2"))
+		return fail("هذا المتصفح ما يشغل ألعاب 3D (WebGL2). جرب آخر نسخة من Chrome أو Edge.");
+	if (!window.DecompressionStream) return fail("المتصفح قديم. حدّثه وافتح الصفحة مرة ثانية.");
+	if (!matchMedia("(any-pointer: fine)").matches) {
+		fail("هذا التدريب للكمبيوتر: يحتاج ماوس وكيبورد. افتح الصفحة من جهازك.");
+		anyway.hidden = false;
+		await new Promise(go => anyway.addEventListener("click", go, { once: true }));
+		anyway.hidden = true;
+		cover.classList.remove("failed");
+		note.textContent = "دا يحمّل…";
+	}
+	const backup = window.claude && claude.use ? account.open().catch(() => { account.state = "lost"; }) : null;
+	const [wasm, pack] = await Promise.all(["index.wasm.gz.txt", "index.pck.gz.txt"].map(load));
+	note.textContent = "دا يشتغل…";
+	if (backup) await Promise.race([backup, new Promise(done => setTimeout(done, 8000))]);
+	account.closed = true;
+
+	// The engine asks for its files by name; hand it the ones that are here already.
+	const ready = {
+		"index.wasm": () => new Response(wasm, { headers: { "Content-Type": "application/wasm" } }),
+		"index.pck": () => new Response(pack),
+	};
+	const net = window.fetch;
+	window.fetch = (what, how) => ready[what] ? Promise.resolve(ready[what]()) : net.call(window, what, how);
+	const add = window.AudioWorklet && AudioWorklet.prototype.addModule;
+	if (add) AudioWorklet.prototype.addModule = function (name, how) {
+		const inPage = document.getElementById("file:" + name);
+		return add.call(this, inPage ? "data:text/javascript," + encodeURIComponent(inPage.textContent) : name, how);
+	};
+	// Without a certificate (plain http) there are no worklets. The engine mixes its sound another way then, but
+	// still wants one next to every sound, to hear how far it is. Nothing here asks for that.
+	if (!window.AudioWorklet)
+		window.AudioWorkletNode = class extends GainNode { constructor(ctx) { super(ctx); this.port = { postMessage() {} }; this.parameters = { get: () => this.gain }; } };
+	const engine = new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":675016,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
+	await engine.startGame({ onPrintError: (...a) => console.error(...a) });
+	window.fetch = net;
+	cover.hidden = true;
+	canvas.focus();
+}
+</script>
+<script src="index.js"></script>
+<script>
+start().catch(e => {
+	console.error(e);
+	fail("ما اشتغل: " + (e && e.message || e) + ". حدّث الصفحة وجرب مرة ثانية.");
+});
+</script>
+</body>
+</html>
+
