@@ -23,6 +23,17 @@ html, body { margin: 0; height: 100%; background: #0d171c; color: #e6edf0; overf
 #cover button { justify-self: center; padding: 10px 26px; border: 0; border-radius: 4px; background: #35d0ba; color: #0d171c; font: inherit; font-weight: 600; cursor: pointer; }
 #cover button:focus-visible { outline: 2px solid #e6edf0; outline-offset: 3px; }
 #cover [hidden] { display: none; }
+#door { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; background: #0b161bcc; font: 18px/1.7 system-ui, "Segoe UI", Tahoma, sans-serif; }
+#door[hidden], #door [hidden] { display: none; }
+#door > div { display: grid; gap: 14px; width: min(440px, 100%); box-sizing: border-box; padding: 26px 28px; border-radius: 10px; background: #11222a; }
+#door h2 { margin: 0; font-size: 26px; }
+#door p { margin: 0; color: #9bb3b6; }
+#door p.bad { color: #ffb547; }
+#door button, #door a { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 12px 20px; border: 0; border-radius: 6px;
+	background: #1a323c; color: #eaf3f1; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+#door #google { background: #fff; color: #1f1f1f; }
+#door button:disabled { opacity: .55; cursor: default; }
+#door :focus-visible { outline: 2px solid #34d1bf; outline-offset: 3px; }
 </style>
 </head>
 <body>
@@ -32,6 +43,16 @@ html, body { margin: 0; height: 100%; background: #0d171c; color: #e6edf0; overf
 	<div id="bar"><div id="fill"></div></div>
 	<p id="note">دا يحمّل…</p>
 	<button id="anyway" hidden>عندي ماوس، شغّله</button>
+</div>
+<div id="door" hidden role="dialog" aria-modal="true" aria-labelledby="door-title">
+	<div>
+		<h2 id="door-title">حساب Google</h2>
+		<p id="door-note" role="status"></p>
+		<button id="google"><svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>المتابعة بحساب Google</button>
+		<a id="door-log" href="log.html" target="_blank" rel="noopener">افتح صفحة سجلي</a>
+		<button id="door-out">اطلع من الحساب</button>
+		<button id="door-close">رجوع</button>
+	</div>
 </div>
 <script>
 "use strict";
@@ -78,6 +99,7 @@ const trainer = window.trainer = (() => {
 			account.note = "";
 			download().then(() => say("saved"), e => say(e && e.code === "declined" ? "" : "failed"));
 		},
+		door: () => door.open(),
 		pick() {
 			const input = Object.assign(document.createElement("input"), { type: "file", accept: ".json,.cfg", multiple: true });
 			input.onchange = async () => { picked = JSON.stringify(await Promise.all([...input.files].map(async f => ({ name: f.name, text: await f.text() })))); };
@@ -219,8 +241,13 @@ const logs = (() => {
 	return me;
 })();
 
-/* On claude.ai everything is also kept with the account of whoever opened the page, in documents only they can read:
-     data/users/<id>/<file>             the saved files: { time, gzip }
+/* The player's own site signs in with Google (web/google/account.src.js). tools/build_web.py puts the settings of the
+   Firebase project here, for that site only. */
+const GOOGLE = /*GOOGLE*/null;
+const google = GOOGLE && window.GoogleStore ? GoogleStore(GOOGLE) : null;
+
+/* With an account, on claude.ai or with Google, everything is also kept there, in documents only that person can read:
+     data/users/<id>/<file>             the saved files, and card.json for the log page: { time, gzip }
      data/users/<id>/log                { about, runs, minutes, last }
      data/users/<id>/log/runs/<run>     the summary of one drill, `parts` says how many raw parts it has
      data/users/<id>/log/raw/<run>.<n>  { run, part, gzip }: base64 of a piece of the gzip of the full log */
@@ -231,10 +258,11 @@ const account = (() => {
 	const waiting = new Map(), kept = {};
 	let db = null, root = "", totals = null, filesOpen = false, busy = false, timer = 0;
 	const me = {
-		state: window.claude && claude.use ? "opening" : "none", // on, late, off (signed out), lost, refused
+		kind: google || GOOGLE ? "google" : "claude",
+		state: window.claude && claude.use || google ? "opening" : GOOGLE ? "lost" : "none", // on, late, off (signed out), lost, refused
 		name: "", saved: 0, note: "",
 		shown() {
-			return { state: me.state, name: me.name, saved: me.saved, note: me.note, waiting: waiting.size + logs.unsent,
+			return { kind: me.kind, state: me.state, name: me.name, saved: me.saved, note: me.note, waiting: waiting.size + logs.unsent,
 				runs: Math.max(totals ? totals.runs : 0, logs.count), minutes: Math.max(totals ? totals.minutes : 0, logs.minutes) };
 		},
 		keep(file, text) {
@@ -251,10 +279,10 @@ const account = (() => {
 
 	/* Reads what the account has. The game waits for this, but not for long. */
 	me.open = async () => {
-		const [store, user] = await Promise.all([claude.use("db"), claude.use("user")]);
+		const [store, user] = google ? [google.db, google] : await Promise.all([claude.use("db"), claude.use("user")]);
 		const viewer = store && user && await user.me();
 		if (!viewer || !viewer.id) { me.state = "off"; return; }
-		me.name = viewer.name;
+		me.name = viewer.email || viewer.name;
 		root = "data/users/" + viewer.id + "/";
 		const [log, ...files] = await Promise.all(["log", ...SAVED].map(f => store.doc(root + f).get()));
 		const found = {};
@@ -323,6 +351,64 @@ const account = (() => {
 	return me;
 })();
 
+/* The Google account: a real button in the page, because browsers open the sign-in window only for a click on one. */
+const door = (() => {
+	const $ = id => document.getElementById(id), box = $("door"), text = $("door-note");
+	const WHY = {
+		"auth/popup-blocked": "المتصفح منع نافذة Google. اسمح للموقع بالنوافذ المنبثقة وجرب مرة ثانية.",
+		"auth/unauthorized-domain": "هذا الموقع بعده مو مضاف بإعدادات Firebase (Authorized domains).",
+		"auth/operation-not-allowed": "الدخول بـ Google بعده مو مفعّل بـ Firebase.",
+		"auth/configuration-not-found": "الدخول بـ Google بعده مو مفعّل بـ Firebase.",
+		"auth/network-request-failed": "ماكو اتصال بـ Google. تأكد من الإنترنت وجرب مرة ثانية.",
+		"auth/internal-error": "ما وصلت لـ Google. إذا عندك مانع إعلانات طفيه لهذا الموقع، وحدّث الصفحة.",
+		"not-found": "قاعدة البيانات بعدها ما مسوية بـ Firebase.",
+		invalid_argument: "هذا الحساب مو مسموح له يحفظ هنا. ادخل بالحساب المكتوب بقواعد Firebase.",
+	};
+	const say = (what, bad = false) => { text.textContent = what; text.className = bad ? "bad" : ""; };
+	function show() {
+		const inside = account.state !== "off";
+		$("google").hidden = inside;
+		$("door-log").hidden = $("door-out").hidden = !inside;
+		say(inside ? account.name : "كلشي ينحفظ بحسابك، وتلكاه من أي كمبيوتر. اللي لعبته بهذا المتصفح ينتقل وياك.");
+	}
+	async function enter() {
+		$("google").disabled = true;
+		say("كمّل بنافذة Google…");
+		try {
+			const viewer = await google.signIn();
+			say("دا أفتح حسابك…");
+			try {
+				await google.db.doc("data/users/" + viewer.id + "/log").get();
+			} catch (e) {
+				await google.signOut();
+				throw e;
+			}
+			location.reload(); // the game reads what the account has when it starts
+		} catch (e) {
+			$("google").disabled = false;
+			if (["auth/popup-closed-by-user", "auth/cancelled-popup-request", "auth/user-cancelled"].includes(e.code)) return show();
+			console.error("sign-in", e);
+			say(WHY[e.code] || "ما كدرت أدخل: " + (e.code || e.message), true);
+		}
+	}
+	function close() { box.hidden = true; canvas.focus(); }
+	$("google").addEventListener("click", enter);
+	$("door-out").addEventListener("click", () => google.signOut().then(() => location.reload()));
+	$("door-close").addEventListener("click", close);
+	box.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
+	return {
+		open() {
+			show();
+			if (!google) {
+				for (const id of ["google", "door-log", "door-out"]) $(id).hidden = true;
+				say("ما تحمّل حساب Google. تأكد أن المتصفح ما يمنعه (مانع إعلانات مثلاً) وحدّث الصفحة.", true);
+			}
+			box.hidden = false;
+			box.querySelector("button:not([hidden]), a:not([hidden])").focus();
+		},
+	};
+})();
+
 /* One file with everything, to keep or to take to another browser. The game takes it back: Main._import_results. */
 async function download() {
 	const files = {}, heads = await logs.tally(), log = [];
@@ -362,7 +448,7 @@ const unpack = s => through(fromBase64(s), new DecompressionStream("gzip")).text
 
 /* Loading. The engine and the game come as base64 text of their gzip: every host serves text, and the single-file
    version keeps the same text in the page. tools/build_web.py makes both and fills in the lengths. */
-const FILES = {"index.wasm.gz.txt": 13406344, "index.pck.gz.txt": 816056};
+const FILES = {"index.wasm.gz.txt": 13406344, "index.pck.gz.txt": 835748};
 const note = document.getElementById("note"), cover = document.getElementById("cover"), anyway = document.getElementById("anyway");
 function fail(text) {
 	cover.classList.add("failed");
@@ -406,7 +492,7 @@ async function start() {
 		cover.classList.remove("failed");
 		note.textContent = "دا يحمّل…";
 	}
-	const backup = window.claude && claude.use ? account.open().catch(() => { account.state = "lost"; }) : null;
+	const backup = account.state === "opening" ? account.open().catch(e => { account.state = e && e.code === "invalid_argument" ? "refused" : "lost"; }) : null;
 	const [wasm, pack] = await Promise.all(["index.wasm.gz.txt", "index.pck.gz.txt"].map(load));
 	note.textContent = "دا يشتغل…";
 	if (backup) await Promise.race([backup, new Promise(done => setTimeout(done, 8000))]);
@@ -428,7 +514,7 @@ async function start() {
 	// still wants one next to every sound, to hear how far it is. Nothing here asks for that.
 	if (!window.AudioWorklet)
 		window.AudioWorkletNode = class extends GainNode { constructor(ctx) { super(ctx); this.port = { postMessage() {} }; this.parameters = { get: () => this.gain }; } };
-	const engine = new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":675016,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
+	const engine = new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":690328,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
 	await engine.startGame({ onPrintError: (...a) => console.error(...a) });
 	window.fetch = net;
 	cover.hidden = true;
