@@ -63,6 +63,25 @@ const now = () => Math.floor(Date.now() / 1000);
 
 /* What the game asks of the page: core/web.gd is the other side. */
 const trainer = window.trainer = (() => {
+	let ears = null;
+	const sounds = {}; // by name: { bytes, rate, buffer }
+	// The listener stands in the middle and looks along -Z, like the game's camera.
+	const place = (c, x, y, z) => {
+		const p = c.createPanner();
+		p.panningModel = "HRTF";
+		p.rolloffFactor = 0; // the game works out the distance
+		if (p.positionX) [p.positionX.value, p.positionY.value, p.positionZ.value] = [x, y, z];
+		else p.setPosition(x, y, z);
+		return p;
+	};
+	const listen = () => {
+		if (!ears) {
+			ears = new AudioContext({ latencyHint: "interactive" });
+			place(ears, 0, 0, -1).connect(ears.destination); // makes the browser load its table of directions now
+		}
+		if (ears.state === "suspended") ears.resume();
+		return ears;
+	};
 	const lock = canvas.requestPointerLock && canvas.requestPointerLock.bind(canvas);
 	const holds = () => document.pointerLockElement === canvas;
 	let wantsScreen = false, wantsMouse = false, asking = null;
@@ -73,9 +92,36 @@ const trainer = window.trainer = (() => {
 		// The engine multiplies movement by this: see _godot_js_input_mouse_move_cb.
 		scale: () => canvas.width / canvas.getBoundingClientRect().width,
 		grab(screen) {
+			try { listen(); } catch (_) { /* no sound here */ }
 			wantsScreen = screen;
 			if (holds()) fullscreen();
 			else canvas.requestPointerLock();
+		},
+		// Sounds that come from a place. The engine starts them silent in a browser and finds left and right only a
+		// frame or two later, when the best part of a step is over. Here they start at once, and from their own
+		// direction for both ears (HRTF), as in the game.
+		give_sound(name, base64, rate) { sounds[name] = { bytes: base64, rate }; },
+		play_from(name, x, y, z, gain, pitch) {
+			const s = sounds[name];
+			if (!s) return false;
+			try {
+				const c = listen();
+				if (c.state !== "running") return false;
+				if (!s.buffer) {
+					const raw = atob(s.bytes), n = raw.length >> 1;
+					s.buffer = c.createBuffer(1, n, s.rate);
+					const out = s.buffer.getChannelData(0);
+					for (let i = 0; i < n; i++) out[i] = ((raw.charCodeAt(i * 2) | raw.charCodeAt(i * 2 + 1) << 8) << 16 >> 16) / 32768;
+					s.bytes = null;
+				}
+				const from = c.createBufferSource(), loud = c.createGain();
+				from.buffer = s.buffer;
+				from.playbackRate.value = pitch;
+				loud.gain.value = gain;
+				from.connect(loud).connect(place(c, x, y, z)).connect(c.destination);
+				from.start();
+				return true;
+			} catch (_) { return false; }
 		},
 		fullscreen(on) {
 			wantsScreen = on;
@@ -449,7 +495,7 @@ const unpack = s => through(fromBase64(s), new DecompressionStream("gzip")).text
 
 /* Loading. The engine and the game come as base64 text of their gzip: every host serves text, and the single-file
    version keeps the same text in the page. tools/build_web.py makes both and fills in the lengths. */
-const FILES = {"index.wasm.gz.txt": 13406344, "index.pck.gz.txt": 908480};
+const FILES = {"index.wasm.gz.txt": 13406344, "index.pck.gz.txt": 1210676};
 const note = document.getElementById("note"), cover = document.getElementById("cover"), anyway = document.getElementById("anyway");
 function fail(text) {
 	cover.classList.add("failed");
@@ -515,7 +561,7 @@ async function start() {
 	// still wants one next to every sound, to hear how far it is. Nothing here asks for that.
 	if (!window.AudioWorklet)
 		window.AudioWorkletNode = class extends GainNode { constructor(ctx) { super(ctx); this.port = { postMessage() {} }; this.parameters = { get: () => this.gain }; } };
-	const engine = new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":746052,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
+	const engine = new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1053796,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
 	await engine.startGame({ onPrintError: (...a) => console.error(...a) });
 	window.fetch = net;
 	cover.hidden = true;
