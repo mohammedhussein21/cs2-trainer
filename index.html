@@ -495,7 +495,7 @@ const unpack = s => through(fromBase64(s), new DecompressionStream("gzip")).text
 
 /* Loading. The engine and the game come as base64 text of their gzip: every host serves text, and the single-file
    version keeps the same text in the page. tools/build_web.py makes both and fills in the lengths. */
-const FILES = {"index.wasm.gz.txt": 13406344, "index.pck.gz.txt": 1915308};
+const FILES = {"index.wasm.gz.txt": 13406344, "index.pck.gz.txt": 2051244};
 const note = document.getElementById("note"), cover = document.getElementById("cover"), anyway = document.getElementById("anyway");
 function fail(text) {
 	cover.classList.add("failed");
@@ -561,7 +561,7 @@ async function start() {
 	// still wants one next to every sound, to hear how far it is. Nothing here asks for that.
 	if (!window.AudioWorklet)
 		window.AudioWorkletNode = class extends GainNode { constructor(ctx) { super(ctx); this.port = { postMessage() {} }; this.parameters = { get: () => this.gain }; } };
-	const engine = new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1777400,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
+	const engine = new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1904368,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
 	await engine.startGame({ onPrintError: (...a) => console.error(...a) });
 	window.fetch = net;
 	cover.hidden = true;

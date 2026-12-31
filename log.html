@@ -149,9 +149,10 @@ function line(points) {
 }
 
 function modes(list) {
-	const WAYS = { ranges: ["صلي", "برست", "سنغل"], through: ["الدخان", "الجدار", "الشباك"], peek: ["القريب", "المتوسط", "البعيد"] };
+	const WAYS = { ranges: ["صلي", "برست", "سنغل"], through: ["الدخان", "الجدار", "الشباك"], peek: ["القريب", "المتوسط", "البعيد"], quick: ["واقف", "بالطفرة", "طفرة ولفة"] };
 	show("modes", list.length > 0).querySelector("tbody").replaceChildren(...list.map(m => {
-		const row = el("tr"), level = m.levels.length > 1 ? m.levels.map((l, i) => ((WAYS[m.id] || [])[i] || "") + " " + l).join("، ") : m.levels.length ? String(m.levels[0]) : m.top ? String(m.top) : "—";
+		const own = m.levels.map((l, i) => [(WAYS[m.id] || [])[i] || "", l]).filter(([, l]) => l > 0); // 0: not played that time
+		const row = el("tr"), level = own.length > 1 ? own.map(w => w.join(" ")).join("، ") : own.length ? String(own[0][1]) : m.top ? String(m.top) : "—";
 		row.append(...[names[m.id], weapons[m.weapon] || m.weapon, m.best, m.last, level, m.tries].map(v => el("td", v)));
 		return row;
 	}));
